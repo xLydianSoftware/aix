@@ -63,6 +63,9 @@ class JupyterConfig(BaseModel):
     allowed_dirs: list[Path] = get_env_paths("JUPYTER_ALLOWED_DIRS", "~/")
     ws_timeout: float = get_env_float("JUPYTER_WS_TIMEOUT", 30.0)
     exec_timeout: float = get_env_float("JUPYTER_EXEC_TIMEOUT", 300.0)
+    # - fail fast on a hung/busy kernel: skip execute if it won't ack kernel_info in this window
+    #   (0 disables the pre-check)
+    liveness_timeout: float = get_env_float("JUPYTER_LIVENESS_TIMEOUT", 5.0)
 
 
 class MCPConfig(BaseModel):
