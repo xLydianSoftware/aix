@@ -5,7 +5,7 @@
 ### Requirements
 
 - Python 3.10+
-- Jupyter Server or JupyterHub (for Jupyter tools)
+- Jupyter Server or JupyterHub
 - Claude Code (for MCP integration)
 
 ### Install XLMCP
@@ -35,7 +35,7 @@ pip install -e .
 This installs:
 - `xlmcp` - CLI for server management
 - `xlmcp-server` - MCP server executable
-- All 24 MCP tools (16 Jupyter + 8 Knowledge RAG)
+- All 17 Jupyter MCP tools
 
 ### Verify Installation
 
@@ -46,7 +46,7 @@ xlmcp --help
 # - List all tools
 xlmcp ls
 
-# - Should show: Total Tools: 24
+# - Should show: Total Tools: 17
 ```
 
 ## Configuration
@@ -63,17 +63,6 @@ JUPYTER_NOTEBOOK_DIR=~/
 JUPYTER_ALLOWED_DIRS=~/projects,~/devs,~/research,~/
 JUPYTER_WS_TIMEOUT=30
 JUPYTER_EXEC_TIMEOUT=300
-
-# - RAG Configuration
-RAG_CACHE_DIR=~/.aix/knowledge
-RAG_CHUNK_SIZE=4096
-RAG_CHUNK_OVERLAP=512
-RAG_AUTO_REFRESH=true
-RAG_AUTO_REFRESH_INTERVAL=300
-RAG_DEFAULT_SEARCH_LIMIT=10
-RAG_DEFAULT_SIMILARITY_THRESHOLD=0.5
-RAG_MAX_FILE_SIZE_MB=5
-RAG_SKIP_NOTEBOOK_OUTPUTS=false
 
 # - MCP Configuration
 MCP_TRANSPORT=stdio
@@ -93,46 +82,6 @@ jupyter server list
 1. Go to JupyterHub admin panel
 2. Navigate to User → API Tokens
 3. Create new token
-
-### Knowledge Bases Registry
-
-Create `~/.aix/knowledges.yaml` to register your knowledge bases.
-
-**Single path:**
-```yaml
-knowledges:
-  quantlib:
-    path: ~/projects/xfiles/Library
-    description: "Quantitative library - books, papers, research articles"
-    tags: [library, research, papers]
-```
-
-**Multiple paths (NEW):**
-```yaml
-knowledges:
-  strategies:
-    paths: [~/projects/xfiles/Strategies, ~/projects/xincubator]
-    description: "Trading strategies across multiple repositories"
-    tags: [strategies, trading, research]
-
-  backtests:
-    path: ~/projects/xfiles/Research/backtests
-    description: "Backtest results with performance metrics"
-    tags: [backtests, results, performance]
-
-  research:
-    paths:
-      - ~/projects/xfiles/Research
-      - ~/projects/xincubator/research
-    description: "Research notes from multiple projects"
-    tags: [research, notes, analysis]
-```
-
-**Benefits:**
-- Centralized directory management
-- Easy discovery of available knowledge bases
-- Status checking (exists, indexed)
-- Tag-based organization
 
 ## Register with Claude Code
 
@@ -213,7 +162,7 @@ Command: python -m xlmcp.server
 xlmcp ls
 ```
 
-Shows all 24 tools with descriptions.
+Shows all 17 tools with descriptions.
 
 ### Restart Server
 
@@ -226,58 +175,6 @@ xlmcp restart
 
 ```bash
 xlmcp stop
-```
-
-### Reindex Knowledge Bases
-
-```bash
-# - Reindex specific knowledge base
-xlmcp reindex quantlib
-
-# - Reindex all registered knowledge bases (runs in parallel)
-xlmcp reindex --all
-
-# - Force full reindex (ignores change detection)
-xlmcp reindex --all --force
-
-# - Control parallel jobs (default: -1 = all CPUs)
-xlmcp reindex --all -j 4            # Use 4 parallel jobs
-xlmcp reindex --all -j 1            # Sequential execution
-
-# - Get help
-xlmcp reindex --help
-```
-
-**Options:**
-- `--all` - Reindex all knowledge bases in registry
-- `--force` - Force full reindex, ignoring change detection
-- `-j, --jobs INTEGER` - Number of parallel jobs (-1 = all CPUs, default)
-
-**Features:**
-- **Parallel Execution**: When reindexing multiple knowledge bases (> 1), they are processed in parallel using joblib
-- **Progress Display**: Shows results for each knowledge base as they complete
-- **Error Handling**: Continues processing even if one knowledge base fails
-
-**Output:**
-```
-============================================================
-Reindexing 3 knowledge base(s)
-Mode: Force full reindex
-Parallel jobs: all CPUs
-============================================================
-
-✓ quantlib: 42 files, 1523 chunks
-  Path: /home/user/projects/xfiles/Library
-
-✓ backtests: 15 files, 543 chunks
-  Path: /home/user/projects/xfiles/Research/backtests
-
-✓ stochastic: 8 files, 289 chunks
-  Path: /home/user/projects/xfiles/Studies/Options
-
-============================================================
-Reindex complete: 3 success, 0 failed
-============================================================
 ```
 
 ### List Jupyter Kernels
@@ -314,12 +211,18 @@ Shows all currently running Jupyter kernels with their status and connection inf
 ```python
 # - In Claude Code
 await jupyter_list_notebooks(directory="~/projects")
+
+# - Find a notebook by name
+await jupyter_find_notebook("analysis.ipynb")
+
+# - Get metadata and cell summary
+await jupyter_get_notebook_info("~/projects/analysis.ipynb")
 ```
 
 ### Execute Code
 
 ```python
-# - Connect to notebook
+# - Connect to notebook (normalised notebook->kernel matching)
 await jupyter_connect_notebook("~/projects/analysis.ipynb")
 
 # - Execute code in kernel
@@ -335,11 +238,22 @@ await jupyter_execute_cell("~/projects/analysis.ipynb", cell_index=0)
 # - Read notebook content
 await jupyter_read_all_cells("~/projects/analysis.ipynb")
 
+# - Read a single cell
+await jupyter_read_cell("~/projects/analysis.ipynb", cell_index=2)
+
 # - Add new cell
 await jupyter_append_cell(
     "~/projects/analysis.ipynb",
     source="import pandas as pd",
     cell_type="code"
+)
+
+# - Insert a cell at a position
+await jupyter_insert_cell(
+    "~/projects/analysis.ipynb",
+    cell_index=1,
+    source="# Setup",
+    cell_type="markdown"
 )
 
 # - Update cell
@@ -348,119 +262,24 @@ await jupyter_update_cell(
     cell_index=2,
     source="# Updated code"
 )
+
+# - Delete a cell
+await jupyter_delete_cell("~/projects/analysis.ipynb", cell_index=3)
 ```
 
-## Using Knowledge RAG Tools
-
-### List Knowledge Bases
+### Manage Kernels
 
 ```python
-# - See all registered knowledge bases
-await knowledge_list_knowledges()
-```
+# - List running kernels
+await jupyter_list_kernels()
 
-**Returns:**
-```json
-{
-  "status": "success",
-  "knowledges": {
-    "quantlib": {
-      "path": "/home/user/projects/xfiles/Library",
-      "description": "Quantitative library...",
-      "exists": true,
-      "indexed": false
-    },
-    "backtests": {
-      "path": "/home/user/projects/xfiles/Research/backtests",
-      "exists": true,
-      "indexed": true
-    }
-  }
-}
-```
+# - Start / stop a kernel
+await jupyter_start_kernel(kernel_name="python3")
+await jupyter_stop_kernel(kernel_id)
 
-### Index a Directory
-
-```python
-# - Initial indexing
-await knowledge_index_directory(
-    directory="~/projects/xfiles/Library",
-    recursive=True,
-    force_reindex=False
-)
-
-# - Force full reindex
-await knowledge_index_directory(
-    directory="~/projects/xfiles/Library",
-    recursive=True,
-    force_reindex=True
-)
-```
-
-### Search Documents
-
-**Basic search:**
-```python
-await knowledge_search(
-    directory="~/projects/xfiles/Library",
-    query="mean-reversion strategy entries",
-    limit=10
-)
-```
-
-**With tag filtering:**
-```python
-await knowledge_search(
-    directory="~/projects/xfiles/Research",
-    query="strategy entries",
-    tags=["#idea", "#strategy"],
-    limit=10
-)
-```
-
-**With metadata filtering:**
-```python
-await knowledge_search(
-    directory="~/projects/xfiles/Research/backtests",
-    query="backtests",
-    metadata_filters={"sharpe > 1.5": None, "Type": "BACKTEST"},
-    limit=10,
-    threshold=0.7
-)
-```
-
-**Combined filters:**
-```python
-await knowledge_search(
-    directory="~/projects/xfiles",
-    query="risk management position sizing",
-    tags=["#risk-management", "#framework"],
-    metadata_filters={"cagr > 20": None},
-    limit=15
-)
-```
-
-### Discover Available Fields
-
-```python
-# - Get all tags
-await knowledge_get_tags("~/projects/xfiles")
-
-# - Get filterable metadata fields
-await knowledge_get_metadata_fields("~/projects/xfiles")
-```
-
-### Manage Indexes
-
-```python
-# - List all indexed directories
-await knowledge_list_indexes()
-
-# - Refresh index manually
-await knowledge_refresh_index("~/projects/xfiles")
-
-# - Drop index (cleanup)
-await knowledge_drop_index("~/projects/xfiles")
+# - Restart / interrupt a kernel
+await jupyter_restart_kernel(kernel_id)
+await jupyter_interrupt_kernel(kernel_id)
 ```
 
 ## Common Workflows
@@ -475,54 +294,30 @@ cd ~/devs/aix && uv pip install -e .
 cp env.example .env
 vim .env  # Add Jupyter URL and token
 
-# - 3. Create knowledge registry
-vim ~/.aix/knowledges.yaml
-
-# - 4. Register with Claude Code
+# - 3. Register with Claude Code
 claude mcp add --transport stdio xlmcp -- python -m xlmcp.server
 
-# - 5. Verify
+# - 4. Verify
 xlmcp status
 xlmcp ls
-```
-
-### Indexing Knowledge Bases
-
-```python
-# - 1. List registered knowledge bases
-await knowledge_list_knowledges()
-
-# - 2. Index each one
-await knowledge_index_directory("~/projects/xfiles/Library", recursive=True)
-await knowledge_index_directory("~/projects/xfiles/Research", recursive=True)
-await knowledge_index_directory("~/projects/xfiles/Strategies", recursive=True)
-
-# - 3. Verify indexing
-await knowledge_list_indexes()
 ```
 
 ### Daily Usage
 
 ```python
-# - Search across your knowledge
-await knowledge_search(
-    directory="~/projects/xfiles",
-    query="your research question",
-    limit=10
-)
-
-# - Execute code in notebook
+# - Connect to a notebook and execute
 await jupyter_connect_notebook("~/projects/analysis.ipynb")
 await jupyter_execute_cell("~/projects/analysis.ipynb", 0)
 
-# - Indexes auto-refresh every 5 minutes (configurable)
+# - Read results back
+await jupyter_read_all_cells("~/projects/analysis.ipynb")
 ```
 
 ## Troubleshooting
 
 ### Tools Not Appearing in Claude Code
 
-**Issue:** Markdown tools don't appear in Claude Code
+**Issue:** Jupyter tools don't appear in Claude Code
 
 **Solution:** Restart the MCP server
 
@@ -540,7 +335,7 @@ claude mcp add --transport stdio xlmcp -- python -m xlmcp.server
 
 ### Module Not Found Errors
 
-**Issue:** Server can't import RAG modules
+**Issue:** Server can't import modules
 
 **Solution:** Reinstall dependencies
 
@@ -574,72 +369,26 @@ python -m xlmcp.server
 JUPYTER_ALLOWED_DIRS=~/projects,~/devs,~/research,~/
 ```
 
-### Search Returns No Results
+### Cannot Connect to Notebook
 
-**Issue:** Search doesn't find anything
+**Issue:** `jupyter_connect_notebook` can't attach to a kernel
 
 **Possible causes:**
-1. Directory not indexed yet
-2. Similarity threshold too high
-3. Wrong directory path
+1. No running kernel is associated with the notebook
+2. Multiple kernels match the notebook path (ambiguous)
+3. Wrong or non-allowed notebook path
 
 **Solutions:**
 ```python
-# - Check if indexed
-await knowledge_list_indexes()
+# - Check which kernels are running
+await jupyter_list_kernels()
 
-# - Index directory
-await knowledge_index_directory("~/projects/xfiles", recursive=True)
-
-# - Lower threshold
-await knowledge_search(
-    directory="~/projects/xfiles",
-    query="your query",
-    threshold=0.3  # Lower threshold
-)
-```
-
-### Stale Index
-
-**Issue:** Search doesn't find new documents
-
-**Solution:** Force refresh
-
-```python
-# - Manual refresh
-await knowledge_refresh_index("~/projects/xfiles", recursive=True)
-
-# - Or force reindex
-await knowledge_index_directory(
-    directory="~/projects/xfiles",
-    recursive=True,
-    force_reindex=True
-)
+# - Start a kernel explicitly, then connect
+await jupyter_start_kernel(kernel_name="python3")
+await jupyter_connect_notebook("~/projects/analysis.ipynb")
 ```
 
 ## Advanced Configuration
-
-### Custom Chunking
-
-```bash
-# - In .env
-RAG_CHUNK_SIZE=1024  # Larger chunks
-RAG_CHUNK_OVERLAP=200  # More overlap
-```
-
-### Disable Auto-Refresh
-
-```bash
-# - In .env
-RAG_AUTO_REFRESH=false
-```
-
-### Change Cache Location
-
-```bash
-# - In .env
-RAG_CACHE_DIR=~/custom/cache/location
-```
 
 ### HTTP Transport (Remote Access)
 
@@ -654,26 +403,12 @@ claude mcp add xlmcp --transport http http://your-server:8765
 
 ## Best Practices
 
-1. **Register Knowledge Bases**: Add all directories to `~/.aix/knowledges.yaml` for easy discovery
-2. **Use Tags**: Add meaningful tags to frontmatter for better filtering
-3. **Regular Indexing**: Let auto-refresh handle updates or manually refresh weekly
-4. **Descriptive Queries**: Use specific, detailed search queries for better results
-5. **Adjust Threshold**: Lower threshold (0.3-0.5) for broad search, higher (0.6-0.8) for precise
-6. **Security**: Only add trusted directories to `JUPYTER_ALLOWED_DIRS`
+1. **Security**: Only add trusted directories to `JUPYTER_ALLOWED_DIRS`
+2. **Restart After Changes**: Run `xlmcp restart` to pick up code or config changes
+3. **Foreground Debugging**: Use `xlmcp start -f` to see logs when diagnosing issues
+4. **Timeouts**: Tune `JUPYTER_EXEC_TIMEOUT` for long-running cells
 
 ## Example Use Cases
-
-### Research Assistant
-
-```python
-# - Find all research on a topic
-await knowledge_search(
-    directory="~/projects/xfiles",
-    query="portfolio optimization risk-adjusted returns",
-    tags=["#research"],
-    limit=20
-)
-```
 
 ### Code Analysis
 
@@ -688,30 +423,16 @@ await jupyter_read_all_cells("~/projects/analysis.ipynb")
 await jupyter_execute_cell("~/projects/analysis.ipynb", cell_index=5)
 ```
 
-### Strategy Discovery
+### Notebook Authoring
 
 ```python
-# - Find high-performing strategies
-await knowledge_search(
-    directory="~/projects/xfiles/Strategies",
-    query="mean reversion with volatility targeting",
-    metadata_filters={"sharpe > 2.0": None, "Type": "BACKTEST"},
-    tags=["#mean-reversion"],
-    limit=10
+# - Append a code cell and run it
+await jupyter_append_cell(
+    "~/projects/analysis.ipynb",
+    source="df.describe()",
+    cell_type="code"
 )
-```
-
-### Knowledge Base Audit
-
-```python
-# - List all knowledge bases
-result = await knowledge_list_knowledges()
-
-# - Check which ones are indexed
-# - Index any that aren't
-for name, info in result["knowledges"].items():
-    if not info["indexed"] and info["exists"]:
-        await knowledge_index_directory(info["path"], recursive=True)
+await jupyter_execute_cell("~/projects/analysis.ipynb", cell_index=-1)
 ```
 
 ## Getting Help
