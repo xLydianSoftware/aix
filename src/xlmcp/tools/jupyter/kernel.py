@@ -168,47 +168,63 @@ async def execute_code(
     return json.dumps(response, indent=2)
 
 
-async def get_or_create_kernel_for_notebook(notebook_path: str) -> str:
-    """
-    Get existing kernel for a notebook or create a new session.
-
-    Args:
-        notebook_path: Path to the notebook
-
-    Returns:
-        JSON string with kernel info
-    """
-    client = get_client()
-
-    # - Check for existing session
-    session = await client.get_session_for_notebook(notebook_path)
-
-    if session:
-        kernel = session.get("kernel", {})
-        return json.dumps({
-            "status": "existing",
-            "session_id": session.get("id"),
-            "kernel_id": kernel.get("id"),
-            "kernel_name": kernel.get("name"),
-            "kernel_state": kernel.get("execution_state"),
-        }, indent=2)
-
-    # - Get kernel name from notebook metadata
-    nb_data = await client.get_notebook(notebook_path)
-    content = nb_data.get("content", {})
-    kernel_name = content.get("metadata", {}).get("kernelspec", {}).get("name", "python3")
-
-    # - Create new session with correct kernel
-    session = await client.create_session(notebook_path, kernel_name=kernel_name)
+def _session_info(session: dict) -> dict:
+    """Flatten a Jupyter session dict to the fields callers care about."""
     kernel = session.get("kernel", {})
-
-    return json.dumps({
-        "status": "created",
+    return {
         "session_id": session.get("id"),
+        "session_path": session.get("path"),
         "kernel_id": kernel.get("id"),
         "kernel_name": kernel.get("name"),
         "kernel_state": kernel.get("execution_state"),
-    }, indent=2)
+    }
+
+
+async def get_or_create_kernel_for_notebook(notebook_path: str) -> str:
+    """
+    Strictly resolve the kernel for a notebook: reuse the live one, ask when ambiguous, create
+    only when none exists.
+
+    Policy (never silently spawn a duplicate):
+    - exactly 1 live session matches  -> ``status="existing"`` (reuse it).
+    - more than 1 matches             -> ``status="ambiguous"`` + ``candidates`` list; the caller
+      picks a ``kernel_id`` and drives it directly (execute_code takes an explicit kernel_id).
+    - none match                      -> ``status="created"`` (new session).
+
+    Matching is normalised (absolute / server-relative / VS Code ``-jvsc-`` paths all resolve to the
+    same notebook), fixing the old exact-string compare that always missed and spawned a fresh
+    kernel. ``attach_url`` is the ready-to-paste VS Code 'Existing Jupyter Server' URL.
+    """
+    client = get_client()
+    attach_url = client.attach_url()
+
+    matches = await client.find_sessions_for_notebook(notebook_path)
+
+    if len(matches) == 1:
+        return json.dumps(
+            {"status": "existing", "attach_url": attach_url, **_session_info(matches[0])}, indent=2
+        )
+
+    if len(matches) > 1:
+        return json.dumps({
+            "status": "ambiguous",
+            "message": (
+                f"{len(matches)} live kernels match this notebook — choose one and pass its "
+                "kernel_id to execute_code (or stop the extras)."
+            ),
+            "attach_url": attach_url,
+            "candidates": [_session_info(s) for s in matches],
+        }, indent=2)
+
+    # - none matched: create a new session using the notebook's declared kernelspec
+    nb_data = await client.get_notebook(notebook_path)
+    content = nb_data.get("content", {})
+    kernel_name = content.get("metadata", {}).get("kernelspec", {}).get("name", "python3")
+    session = await client.create_session(notebook_path, kernel_name=kernel_name)
+
+    return json.dumps(
+        {"status": "created", "attach_url": attach_url, **_session_info(session)}, indent=2
+    )
 
 
 async def execute_notebook_cell(

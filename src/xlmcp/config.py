@@ -74,22 +74,6 @@ class MCPConfig(BaseModel):
     max_output_tokens: int = get_env_int("MCP_MAX_OUTPUT_TOKENS", 25000)
 
 
-class RAGConfig(BaseModel):
-    """RAG configuration."""
-
-    model_config = {"arbitrary_types_allowed": True}
-
-    cache_dir: Path = get_env_path("RAG_CACHE_DIR", "~/.aix/knowledge")
-    chunk_size: int = get_env_int("RAG_CHUNK_SIZE", 512)
-    chunk_overlap: int = get_env_int("RAG_CHUNK_OVERLAP", 100)
-    auto_refresh: bool = get_env_bool("RAG_AUTO_REFRESH", True)
-    auto_refresh_interval: int = get_env_int("RAG_AUTO_REFRESH_INTERVAL", 300)
-    default_search_limit: int = get_env_int("RAG_DEFAULT_SEARCH_LIMIT", 10)
-    default_similarity_threshold: float = get_env_float("RAG_DEFAULT_SIMILARITY_THRESHOLD", 0.5)
-    max_file_size_mb: int = get_env_int("RAG_MAX_FILE_SIZE_MB", 10)  # Skip files > 10MB
-    skip_notebook_outputs: bool = get_env_bool("RAG_SKIP_NOTEBOOK_OUTPUTS", False)
-
-
 class Config(BaseModel):
     """Combined configuration."""
 
@@ -97,7 +81,6 @@ class Config(BaseModel):
 
     jupyter: JupyterConfig = JupyterConfig()
     mcp: MCPConfig = MCPConfig()
-    rag: RAGConfig = RAGConfig()
 
 
 # - Global config instance

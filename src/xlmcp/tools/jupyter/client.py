@@ -4,6 +4,7 @@ JupyterHub/Jupyter Server client for REST API and WebSocket communication.
 
 import asyncio
 import json
+import re
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,24 @@ import websockets
 from websockets.exceptions import ConnectionClosed
 
 from xlmcp.config import get_config, validate_path
+
+# - VS Code registers notebook sessions as "<stem>-jvsc-<hex...>.ipynb" (basename only, no dir)
+_JVSC_RE = re.compile(r"^(?P<stem>.+)-jvsc-[0-9a-fA-F].*\.ipynb$")
+
+
+def _match_key(path: str) -> str:
+    """
+    Canonical notebook key for matching a requested path against a live session path.
+
+    Reduces any of {absolute path, server-root-relative path, VS Code ``-jvsc-`` synthetic path}
+    to ``"<stem>.ipynb"`` so they compare equal for the same notebook. Directory is dropped, so
+    two same-named notebooks in different folders collide — callers treat >1 match as ambiguous
+    (ask), which is the safe outcome.
+    """
+    name = Path(path).name
+    m = _JVSC_RE.match(name)
+    stem = m.group("stem") if m else Path(name).stem
+    return f"{stem}.ipynb"
 
 
 class JupyterClient:
@@ -117,12 +136,38 @@ class JupyterClient:
         return response.json()
 
     async def get_session_for_notebook(self, notebook_path: str) -> dict | None:
-        """Get session for a specific notebook."""
-        sessions = await self.list_sessions()
-        for session in sessions:
-            if session.get("path") == notebook_path:
-                return session
-        return None
+        """Get session for a specific notebook (first strict match, if any)."""
+        matches = await self.find_sessions_for_notebook(notebook_path)
+        return matches[0] if matches else None
+
+    async def find_sessions_for_notebook(self, notebook_path: str) -> list[dict]:
+        """
+        All sessions whose path resolves to the given notebook.
+
+        Exact-string matching fails for real setups: Jupyter session paths are server-root
+        relative, and VS Code registers a synthetic ``<stem>-jvsc-<uuid>.ipynb`` path (basename
+        only). We match on a normalised key (see :func:`_match_key`) that strips the directory and
+        the ``-jvsc-`` suffix, plus direct resolved-path / relative-path equality. Returns every
+        live match so the caller can enforce a 0/1/many policy instead of silently spawning a
+        duplicate kernel.
+        """
+        want_key = _match_key(notebook_path)
+        want_rel = self._to_jupyter_path(notebook_path)
+        out: list[dict] = []
+        for session in await self.list_sessions():
+            sp = session.get("path", "")
+            if sp == notebook_path or sp == want_rel or _match_key(sp) == want_key:
+                if session.get("kernel", {}).get("id"):  # - drop dead/kernel-less sessions
+                    out.append(session)
+        return out
+
+    def attach_url(self) -> str:
+        """
+        Ready-to-paste URL for VS Code 'Existing Jupyter Server' (token authenticates directly to
+        the single-user server, bypassing the Hub login dialog).
+        """
+        base = self.base_url
+        return f"{base}/?token={self.config.api_token}" if self.config.api_token else base
 
     async def create_session(
         self, notebook_path: str, kernel_name: str = "python3"
