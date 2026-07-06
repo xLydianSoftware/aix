@@ -196,6 +196,46 @@ class JupyterClient:
     # Code Execution via WebSocket
     # -------------------------------------------------------------------------
 
+    def _msg(self, msg_type: str, content: dict | None = None) -> dict:
+        """Build a Jupyter shell-channel message envelope with a fresh msg_id."""
+        return {
+            "header": {
+                "msg_id": str(uuid.uuid4()),
+                "msg_type": msg_type,
+                "username": "xlmcp",
+                "session": str(uuid.uuid4()),
+                "date": datetime.utcnow().isoformat(),
+                "version": "5.3",
+            },
+            "parent_header": {},
+            "metadata": {},
+            "content": content or {},
+            "buffers": [],
+            "channel": "shell",
+        }
+
+    async def _await_reply(self, ws, parent_id: str, reply_type: str, timeout: float) -> bool:
+        """
+        Wait up to ``timeout`` s for a ``reply_type`` message whose parent is ``parent_id``.
+
+        Returns False on timeout or a closed connection. Used for the kernel_info liveness ping:
+        a hung or busy kernel can't service the shell channel, so it never replies and we bail
+        fast instead of blocking the full execute timeout.
+        """
+        start = asyncio.get_event_loop().time()
+        while asyncio.get_event_loop().time() - start < timeout:
+            try:
+                msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=0.5))
+            except asyncio.TimeoutError:
+                continue
+            except ConnectionClosed:
+                return False
+            if msg.get("parent_header", {}).get("msg_id") != parent_id:
+                continue
+            if (msg.get("msg_type") or msg.get("header", {}).get("msg_type")) == reply_type:
+                return True
+        return False
+
     async def execute_code(
         self,
         kernel_id: str,
@@ -255,6 +295,21 @@ class JupyterClient:
                 ws_url,
                 additional_headers=self.headers if self.config.api_token else None,
             ) as ws:
+                # - liveness ping: a hung/busy kernel can't service the shell channel, so it won't
+                #   reply to kernel_info; bail in ~liveness_timeout s instead of blocking the whole
+                #   exec timeout (config.liveness_timeout; 0 disables)
+                lt = self.config.liveness_timeout
+                if lt and lt > 0:
+                    ping = self._msg("kernel_info_request")
+                    await ws.send(json.dumps(ping))
+                    if not await self._await_reply(ws, ping["header"]["msg_id"], "kernel_info_reply", lt):
+                        result["status"] = "error"
+                        result["error"] = {
+                            "ename": "KernelUnresponsive",
+                            "evalue": f"kernel did not reply to kernel_info within {lt}s (busy or hung)",
+                        }
+                        return result
+
                 # - Send execute request
                 await ws.send(json.dumps(execute_request))
 
