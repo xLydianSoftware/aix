@@ -14,15 +14,10 @@ dependencies = [
     "jupyter-client>=8.0.0", 
     "pydantic>=2.0.0", 
     "python-dotenv>=1.0.0", 
-    "rust-just (>=1.44.0,<2.0.0)", 
-    "ruff (>=0.14.8,<0.15.0)", 
-    "uv (>=0.9.16,<0.10.0)", 
-    "llama-index>=0.12.45", 
-    "pymilvus[model,milvus_lite]>=2.5.11", 
-    "python-frontmatter>=1.0.0", 
-    "pyyaml>=6.0.0", 
-    "click>=8.0.0", 
-    "toml (>=0.10.2,<0.11.0)",
+    "rust-just (>=1.44.0,<2.0.0)",
+    "ruff (>=0.14.8,<0.15.0)",
+    "uv (>=0.9.16,<0.10.0)",
+    "click>=8.0.0",
 ]
 [[project.authors]]
 name = "Dmitry Marienko"
